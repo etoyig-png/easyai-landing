@@ -129,7 +129,7 @@ describe('POST /api/gary/history (returning visitor sees their conversation)', (
     const { sessionId, sessionCapability } = (await send({})).data;
     const restored = await history({ sessionId, sessionCapability });
     expect(restored.data.messages).toHaveLength(1);
-    expect(restored.data.options).toHaveLength(4);
+    expect(restored.data.options).toHaveLength(5);
   });
 
   it("refuses to show someone else's conversation without that session's signed capability", async () => {

@@ -21,7 +21,7 @@ const SERVICE_AREAS: Array<[ServiceArea, RegExp]> = [
   ['discovery', /\b(?:seo|search engines?|ai search|google|found online|get(?:ting)? found|be found|being found|show(?:ing)? up|rank(?:ing|ed)?|search results|chatgpt|gemini|perplexity|google business|maps|reviews?|gap(?: score)?|find (?:my|our|the) (?:business|company|shop)|(?:get|getting|be|being) (?:seen|noticed|discovered)|(?:get|getting) (?:my|our|the) (?:business|company|name|shop) (?:seen|noticed|found|out there|discovered)|visib(?:le|ility)|pop(?:s|ping)? up|near me|online presence|find (?:me|us)(?: online)?|(?:my|our) name out there)\b/i],
   ['website', /\b(?:websites?|web ?sites?|web ?pages?|landing pages?|smartsite|site)\b/i],
   ['marketing', /\b(?:marketing|market (?:my|our)|(?:more|new|get|getting|find|finding|bring in|attract) (?:customers|clients|leads|business|sales|bookings|jobs)|leads?|advertis(?:e|ing|ements?)|ads|campaigns?|promot(?:e|ion|ing)|branding|grow (?:my|our|the) business|foot traffic|walk.?ins)\b/i],
-  ['automation', /\b(?:automat(?:e|ion|ions|ing)|workflows?|ai agents?|follow.?ups?|booking (?:system|software|tool|app)s?|appointment (?:reminders?|booking|scheduling)|crm|ai (?:for|in|into|with) (?:my|our|a) [a-z]+)\b/i],
+  ['automation', /\b(?:automat(?:e|ion|ions|ing)|workflows?|ai agents?|booking (?:system|software|tool|app)s?|appointment (?:reminders?|booking|scheduling)|crm|ai (?:for|in|into|with) (?:my|our|a) [a-z]+)\b/i],
 ];
 
 export function detectServiceArea(text: string): ServiceArea | null {
@@ -112,7 +112,7 @@ export const HOW_TO_LEAD_INS = [
   String.raw`(?:tips|advice|ideas|suggestions) (?:for|on|to|about)`,
   String.raw`(?:teach|show|tell|walk) (?:me|us) (?:how|the way|through)`,
   String.raw`guide (?:me|us)`,
-  String.raw`(?:i|we) (?:need|want|could use|would like|'?d like|am looking for|are looking for|'?m looking for|'?re looking for)`,
+  String.raw`(?:i|we) (?:need|want|could use|would like|'?d like|am looking for|are looking for|'?m looking for|'?re looking for) (?:help|someone|somebody|a|an|some|more|new|to|my|our)\b`,
   String.raw`(?:need|want|looking for|in need of) (?:a|an|some|more|new|help)`,
   String.raw`(?:can|could|may) (?:i|we) (?:get|have)`,
   String.raw`(?:can|could|would) (?:someone|somebody|anyone|anybody|you guys|your team)`,
@@ -161,6 +161,9 @@ export function isOutOfRangeRequest(raw: string): boolean {
   const text = normalize(raw);
   if (!text || SHORT_ASK.test(text) || !HOW_TO.test(text)) return false;
   if (detectServiceArea(text) !== null || AI_OR_BUSINESS.test(text) || ABOUT_US.test(text)) return false;
+  // "How much does this cost?" or "Why would that help?" points back at the conversation, and
+  // money questions belong to the approved price answer, so neither is a detour.
+  if (/\b(?:it|this|that|these|those|them|something|anything|one)\b/.test(text) || /\b(?:cost|costs|price|pricing|charge|budget|fee|fees|pay|run)\b/.test(text)) return false;
   // Needs an actual subject after the lead-in ("can you help me?" alone is a buying signal).
   return (text.match(/[a-z]{3,}/g) ?? []).length >= 4;
 }

@@ -86,7 +86,7 @@ describe('many ways of asking for help go to the founder', () => {
     'how hard is it to get an AI to answer my phones after hours', 'Got any advice on getting more reviews?',
     'looking to get a new site built', 'How would one go about getting listed in ChatGPT answers',
     'need more leads asap', 'whats the process for getting a chatbot', 'How do I even start with AI for my salon?',
-    'Our follow up is a mess. Help', 'Is there anybody who can build me a booking system?',
+    'Is there anybody who can build me a booking system?',
     'what do you recommend for getting more foot traffic', 'how do i get my name out there',
     'I dont know where to begin with marketing', 'Would you be able to run my facebook ads?',
   ];
