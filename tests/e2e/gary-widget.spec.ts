@@ -3,8 +3,9 @@ import AxeBuilder from '@axe-core/playwright';
 
 const OPENING_QUESTION = 'What would you like help with today?';
 const OPENING_OPTIONS = [
+  'Getting found by the customers I want',
+  'Getting more leads and new customers',
   'Saving time or reducing repetitive work',
-  'Getting more leads or improving follow-up',
   'Understanding how AI could help my business',
   'Improving my current software or workflows'
 ];
@@ -68,7 +69,7 @@ test.describe('Gary widget', () => {
     await expect(page.getByRole('button', { name: 'Chat with Gary from Accounting' })).toBeHidden();
   });
 
-  test('opens to the fixed opening question with four shortcut options', async ({ page }) => {
+  test('opens to the fixed opening question with five shortcut options', async ({ page }) => {
     const dialog = await openGary(page);
     for (const option of OPENING_OPTIONS) {
       await expect(dialog.getByRole('button', { name: option })).toBeVisible();
