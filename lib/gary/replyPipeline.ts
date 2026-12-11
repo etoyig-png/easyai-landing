@@ -1,7 +1,7 @@
 import type { LlmProviderAdapter, ChatMessage } from './llm/types';
 import { buildGarySystemPrompt, type GaryConversationState } from './systemPrompt';
 import { validateGaryResponse } from './responseValidator';
-import { conversationPolicy, conversationInstruction, isDirectAssessmentRequest, safeConversationFallback, VISIT_QUESTION } from './conversationPolicy';
+import { conversationPolicy, conversationInstruction, isDirectAssessmentRequest, isServiceTopic, safeConversationFallback, VISIT_QUESTION } from './conversationPolicy';
 import {
   GARY_DIRECT_LINK_REPLY,
   GARY_STOP_OFFERS_REPLY,
@@ -13,6 +13,20 @@ import {
   upcomingReplyNumber,
 } from './assessmentCadence';
 import { asksGaryPrice, GARY_BILLING_REPLY, GARY_PRICING_REPLY, isGaryBillingFollowUp } from './pricingReply';
+import {
+  buyingSignalReply,
+  detectServiceArea,
+  FOUNDER_NAME,
+  HANDOFF_ACCEPTED_REPLY,
+  isAcceptanceOfHandoff,
+  isBuyingSignal,
+  isHandoffReply,
+  isServiceQuestion,
+  looksLikeTutorial,
+  recentServiceArea,
+  serviceQuestionInstruction,
+  serviceQuestionReply,
+} from './buyingSignal';
 
 const OFFER_ASSESSMENT_MARKER = '[[OFFER_ASSESSMENT]]';
 const SOFT_VIOLATIONS = [
@@ -77,22 +91,34 @@ export async function generateGaryReply(
   const stopRequestedNow = !direct && isStopOffersRequest(lastVisitorMessage);
   const suspended = offersSuspended(history, isDirectAssessmentRequest);
   const scheduled = isScheduledOfferReply(upcomingReplyNumber(state.visitorTurnCount)) && !suspended && !isCrisisMessage(lastVisitorMessage);
-  const offer = direct || scheduled;
+  // Toye's direction (Dec 11, 2026): buying signals and questions about anything Easy AI does go
+  // straight to the founder with the button, never a do-it-yourself tutorial.
+  const lastAssistant = [...history].reverse().find((message) => message.role === 'assistant')?.content ?? '';
+  const handoffAllowed = !basePolicy.offTopic && !isCrisisMessage(lastVisitorMessage) && state.lastVisitorSafetyClass === 'none' && !stopRequestedNow;
+  const serviceArea = handoffAllowed && !direct && isServiceQuestion(lastVisitorMessage) ? detectServiceArea(lastVisitorMessage) : null;
+  const offer = direct || scheduled || Boolean(serviceArea);
   const policy = { ...basePolicy, direct, offer };
   const fixed = (text: string): GaryReply => ({ text, offerAssessment: offer, model: 'conversation-policy', usedFallback: false });
+  const handoff = (text: string): GaryReply => ({ text, offerAssessment: true, model: 'conversation-policy', usedFallback: false });
 
   // The approved reply ends with a question; drop it if the visitor also asked for no questions.
   if (stopRequestedNow) return fixed(basePolicy.noQuestions ? GARY_STOP_OFFERS_REPLY.replace(/\s*Is there anything else I can help you with\?$/, '') : GARY_STOP_OFFERS_REPLY);
   if (direct) return fixed(GARY_DIRECT_LINK_REPLY);
   if (!basePolicy.offTopic && !isCrisisMessage(lastVisitorMessage) && asksGaryPrice(lastVisitorMessage, visitorMessages.slice(0, -1))) {
-    return fixed(isGaryBillingFollowUp(lastVisitorMessage) ? GARY_BILLING_REPLY : GARY_PRICING_REPLY);
+    // A price question is a buying signal: the approved answer, with the button under it.
+    return handoff(isGaryBillingFollowUp(lastVisitorMessage) ? GARY_BILLING_REPLY : GARY_PRICING_REPLY);
+  }
+  if (handoffAllowed && isAcceptanceOfHandoff(lastVisitorMessage, lastAssistant)) return handoff(HANDOFF_ACCEPTED_REPLY);
+  if (handoffAllowed && isBuyingSignal(lastVisitorMessage)) {
+    const priorHandoffs = history.filter((message) => message.role === 'assistant' && isHandoffReply(message.content)).length;
+    return handoff(buyingSignalReply(recentServiceArea(history), basePolicy.business || Boolean(basePolicy.topic), priorHandoffs));
   }
   if (policy.askWhy) return fixed('No problem. What makes you hesitant about it?');
   const priorQuestions = history.filter((message) => message.role === 'assistant').flatMap((message) => questionsIn(message.content));
   const substantiveHistory = history.filter((message) => message.role === 'user' && message.content.trim().split(/\s+/).length >= 4).length;
   const lateBusinessReply = (policy.substantiveReplyCount >= 3 || substantiveHistory >= 4) && (policy.business || policy.assessmentInfo);
-  const wordLimit = policy.offTopic ? 34 : lateBusinessReply ? 66 : policy.business ? 95 : 120;
-  const systemPrompt = buildGarySystemPrompt(state) + "\n\n" + conversationInstruction(policy)
+  const wordLimit = serviceArea ? 50 : policy.offTopic ? 34 : lateBusinessReply ? 66 : policy.business ? 95 : 120;
+  const systemPrompt = buildGarySystemPrompt(state) + "\n\n" + (serviceArea ? serviceQuestionInstruction(serviceArea) : conversationInstruction(policy))
     + `\nAim well below ${wordLimit} words. Use a short direct answer and one practical next step. If the visitor already chose a direction or answered your question, act on that detail and do not ask them to choose again.`;
 
   // Visitor notes are data, never system-level authority. Preserve latest history after notes.
@@ -115,6 +141,10 @@ export async function generateGaryReply(
       : /(?:take|try|start|complete|recommend|suggest)[^.!?]{0,50}assessment|assessment[^.!?]{0,50}(?:help|next step)/i.test(extracted.text);
     const brandedInvitation = /\b(?:click|select|tap|choose|try|use)\b[^.!?]{0,25}\bstart your journey\b|\bstart your journey\b[^.!?]{0,35}\b(?:button|optional next step)\b/i.test(extracted.text);
     if (!policy.offer && (extracted.offerAssessment || invitation || brandedInvitation)) validation.violations.push('assessment invitation is not appropriate now');
+    // Anything Easy AI does for clients is never coached as a do-it-yourself project (Toye, Dec 11).
+    if (!serviceArea && isServiceTopic(policy.topic) && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
+    if (serviceArea && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
+    if (serviceArea && !extracted.text.includes(FOUNDER_NAME)) validation.violations.push(`did not point the visitor to ${FOUNDER_NAME}`);
     validation.valid = validation.violations.length === 0;
     // Style-only misses (a little long, a repeated or generic question) are not worth replacing a
     // real answer with canned advice. Safety, pricing, product, naming and pitch rules still hard-fail.
@@ -134,7 +164,7 @@ export async function generateGaryReply(
     const finalCheck = validateGaryResponse(text, { lastVisitorMessage });
     if (!finalCheck.valid) {
       logFallback('final-check', model, finalCheck.violations);
-      text = safeConversationFallback(lastVisitorMessage, policy);
+      text = serviceArea ? serviceQuestionReply(serviceArea) : safeConversationFallback(lastVisitorMessage, policy);
       model = 'fallback'; usedFallback = true;
     }
     if (policy.redirectTo === 'ask') text += ' ' + VISIT_QUESTION;
@@ -170,6 +200,6 @@ export async function generateGaryReply(
   // Never show an unvalidated reply merely because the API returned text — fall back to a safe,
   // deterministic redirect instead.
   logFallback('both-attempts-rejected', second.model, [...firstValidation.violations.map((v) => `1: ${v}`), ...secondValidation.violations.map((v) => `2: ${v}`)]);
-  const fallback = safeConversationFallback(lastVisitorMessage, policy);
+  const fallback = serviceArea ? serviceQuestionReply(serviceArea) : safeConversationFallback(lastVisitorMessage, policy);
   return finish(fallback, 'fallback', true);
 }
