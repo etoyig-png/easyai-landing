@@ -62,7 +62,9 @@ describe('public Easy AI BRIQ boundary', () => {
     const history = [{ role: 'user' as const, content: 'Correction: my business is a bakery. What does GAP do?' }];
     const result = await generateGaryReply(adapter, { ...state, knownAnswers: [note] }, history);
     expect(result.usedFallback).toBe(false);
-    expect(result.offerAssessment).toBe(false);
+    // "What does GAP do?" asks about an Easy AI service, so the reply ends with the founder and the button.
+    expect(result.offerAssessment).toBe(true);
+    expect(result.text).toContain('Etoyi');
     expect(generate).toHaveBeenCalledTimes(2);
     for (const [request] of generate.mock.calls) {
       expect(request.systemPrompt).toContain(buildPublicBriqContext());

@@ -25,6 +25,7 @@ import {
   looksLikeTutorial,
   recentServiceArea,
   serviceQuestionInstruction,
+  serviceHandoffLine,
   serviceQuestionReply,
 } from './buyingSignal';
 
@@ -142,9 +143,8 @@ export async function generateGaryReply(
     const brandedInvitation = /\b(?:click|select|tap|choose|try|use)\b[^.!?]{0,25}\bstart your journey\b|\bstart your journey\b[^.!?]{0,35}\b(?:button|optional next step)\b/i.test(extracted.text);
     if (!policy.offer && (extracted.offerAssessment || invitation || brandedInvitation)) validation.violations.push('assessment invitation is not appropriate now');
     // Anything Easy AI does for clients is never coached as a do-it-yourself project (Toye, Dec 11).
-    if (!serviceArea && isServiceTopic(policy.topic) && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
+    if (!serviceArea && !policy.offTopic && isServiceTopic(policy.topic) && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
     if (serviceArea && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
-    if (serviceArea && !extracted.text.includes(FOUNDER_NAME)) validation.violations.push(`did not point the visitor to ${FOUNDER_NAME}`);
     validation.valid = validation.violations.length === 0;
     // Style-only misses (a little long, a repeated or generic question) are not worth replacing a
     // real answer with canned advice. Safety, pricing, product, naming and pitch rules still hard-fail.
@@ -159,6 +159,8 @@ export async function generateGaryReply(
   }
   function finish(text: string, model: string, usedFallback: boolean): GaryReply {
     text = stripCorrectionLeak(text);
+    // A service question always ends with the founder, even when the model left him out.
+    if (serviceArea && !text.includes(FOUNDER_NAME)) text += ' ' + serviceHandoffLine();
     // A joke stays a joke: on a scheduled detour the button still appears, but no pitch is added.
     if (policy.offer && !policy.offTopic && !/assessment|start your journey/i.test(text)) text += ' ' + scheduledInvitation(policy.topic);
     const finalCheck = validateGaryResponse(text, { lastVisitorMessage });

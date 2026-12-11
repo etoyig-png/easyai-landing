@@ -77,9 +77,12 @@ export function isBuyingSignal(raw: string): boolean {
 // A question about something Easy AI does: a question word plus a service area.
 const QUESTION_FORM = /\?\s*$|^\s*(?:how|what|why|when|where|which|who|is|are|do|does|can|could|should|would|will)\b/;
 
+// A worry about the service ("would it sound robotic?") deserves a real answer from the model.
+const CONCERN = /\b(?:robotic|sound(?:s)? like a (?:robot|machine)|worried|concern(?:ed)?|safe|secure|privacy|private|trust|risk(?:y)?|scam|spam(?:my)?|fake|annoy(?:ing)?|replace (?:my|our)|creepy|weird)\b/;
+
 export function isServiceQuestion(raw: string): boolean {
   const text = normalize(raw);
-  if (!text || NEGATED.test(text) || ABOUT_ASSESSMENT.test(text)) return false;
+  if (!text || NEGATED.test(text) || ABOUT_ASSESSMENT.test(text) || CONCERN.test(text)) return false;
   return QUESTION_FORM.test(text) && detectServiceArea(text) !== null;
 }
 

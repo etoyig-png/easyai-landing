@@ -72,7 +72,7 @@ describe('POST /api/gary/message assessment schedule (mocked database and model)
     const flagged: number[] = [];
     for (let reply = 1; reply <= 34; reply++) {
       // Replies 15+ are sent as if the browser was refreshed: same stored session, no new greeting.
-      const { status, data } = await send({ sessionId, sessionCapability, message: reply % 3 === 0 ? 'ok' : 'We miss calls after hours, what should we check?' });
+      const { status, data } = await send({ sessionId, sessionCapability, message: reply % 3 === 0 ? 'ok' : 'Our quotes stall after we send them, what should we check?' });
       expect(status).toBe(200);
       if (data.offerAssessment) flagged.push(reply);
     }
