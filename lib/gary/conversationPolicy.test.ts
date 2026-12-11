@@ -7,10 +7,14 @@ import { validateGaryResponse } from './responseValidator';
 import type { ChatMessage, LlmProviderAdapter } from './llm/types';
 const initial = { knownAnswers: [], visitorTurnCount: 0, assessmentOfferCount: 0, lastVisitorSafetyClass: 'none' as const };
 function adapter(text: string): LlmProviderAdapter { return { provider: 'openai', generateChatCompletion: vi.fn().mockResolvedValue({ text, model: 'mock' }) }; }
-const sales = ['Can you help my business?', 'Our sales strategy is struggling', 'It is going nowhere', 'We cannot attract new clients', 'How can we become more visible?'];
+// "Can you help my business?" is now a buying signal handed straight to the founder (see
+// buyingSignal.test.ts), so this transcript opens with a plain statement instead.
+const sales = ['Our business is struggling.', 'Our sales strategy is struggling', 'It is going nowhere', 'We cannot attract new clients', 'How can we become more visible?'];
 const specific = ['Our plumbing business receives inquiries without bookings. What should we check first?', 'We call back within five minutes already. What is the next check?', 'I tried AI and thought it was a waste of time. Why choose this approach?', 'Compare GAP, AIM and SmartSite for a website receiving visits without inquiries.'];
 describe('business replies on the fixed Start Your Journey schedule', () => {
-  it.each([['sales', sales, 3], ['plumbing', specific, 3]] as const)('enforces %s transcript even when both model attempts are invalid', async (_, questions, offerIndex) => {
+  // In the plumbing transcript, "We call back within five minutes already. What is the next check?"
+  // is a question about the phone service, so it goes to the founder with the button and no model.
+  it.each([['sales', sales, [3]], ['plumbing', specific, [1, 3]]] as const)('enforces %s transcript even when both model attempts are invalid', async (_, questions, offerIndexes) => {
     const state = { ...initial }; const history: ChatMessage[] = []; const offers: number[] = [];
     for (const [index, question] of Array.from(questions.entries())) {
       history.push({ role: 'user', content: question });
@@ -23,11 +27,11 @@ describe('business replies on the fixed Start Your Journey schedule', () => {
       if (reply.offerAssessment) { offers.push(index); state.assessmentOfferCount++; }
       state.visitorTurnCount++;
       history.push({ role: 'assistant', content: reply.text });
-      if (question.includes('five minutes')) expect(reply.text).toContain('response is already quick');
+      if (question.includes('five minutes')) expect(reply.text).toContain('Etoyi');
       if (question.includes('waste of time')) expect(reply.text).toContain('AI may not be the right answer');
       if (question.includes('SmartSite')) expect(reply.text).toContain('closest fit');
     }
-    expect(offers).toEqual([offerIndex]);
+    expect(offers).toEqual(offerIndexes);
   });
   it('does not count greetings or trivia and does not promote notes to authority', () => {
     const h: ChatMessage[] = [{role:'user',content:'Hi'}, {role:'assistant',content:'Hi, I am Gary. How can I help today?'}, {role:'user',content:'Why is the sky blue?'}, {role:'assistant',content:'Air scatters blue light more strongly than red light.'}, {role:'user',content:specific[0]}];
@@ -58,8 +62,8 @@ describe('business replies on the fixed Start Your Journey schedule', () => {
       else { expect(reply.usedFallback).toBe(true); expect(reply.text).not.toMatch(/\$|\b99\b/); }
       offers.push(reply.offerAssessment); h.push({role:'assistant',content:reply.text});
     }
-    // Replies 1-3 are never on the schedule (first scheduled reply is 4).
-    expect(stages).toEqual([1,2,3]); expect(offers).toEqual([false,false,false]);
+    // A price question is a buying signal, so the approved answer now carries the button.
+    expect(stages).toEqual([1,2,3]); expect(offers).toEqual([false,true,true]);
   });
   it.each(['Hi!', 'Thanks', 'That makes sense', 'Got it', 'Sure', 'Why is the sky blue?'])('does not advance established business flow on a greeting, acknowledgment or detour: %s', (aside) => {
     const h: ChatMessage[]=[{role:'user',content:'I am losing plumbing bookings'},{role:'assistant',content:'Review which callers are not offered an appointment.'},{role:'user',content:aside}];
@@ -152,7 +156,8 @@ describe('business replies on the fixed Start Your Journey schedule', () => {
   it('answers a straightforward SEO question after the other-topic shortcut without clarification', async () => {
     const h: ChatMessage[]=[{role:'user',content:'Something different'},{role:'assistant',content:'Got it. What is on your mind?'},{role:'user',content:'What is SEO?'}];
     const reply=await generateGaryReply(adapter('I completely understand.'),initial,h);
-    expect(reply.text).toContain('search engine optimization');expect(reply.text).toContain('local business');expect(reply.text).not.toContain('?');expect(reply.offerAssessment).toBe(false);
+    // SEO is something Easy AI does for clients: one light line, then the founder and the button.
+    expect(reply.text).toContain('Etoyi');expect(reply.text).not.toMatch(/start with clear service pages/i);expect(reply.text).not.toContain('?');expect(reply.offerAssessment).toBe(true);
   });
   it('gives a short harmless detour reply and asks about the visit only once', async () => {
     const h: ChatMessage[] = [{role:'user',content:'Why is the sky blue?'}];

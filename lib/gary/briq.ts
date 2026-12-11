@@ -10,11 +10,13 @@ export const EASY_AI_BRIQ = {
     principles: '10480e7404f2bbaa5057857893512eb65fbed639:app/about/page.tsx',
     contact: '10480e7404f2bbaa5057857893512eb65fbed639:lib/emailRouting.ts',
     briq: 'Toy approval 2026-11-16; public Brand IQ definition',
+    toye: 'Toye direction 2026-12-11: Gary points service questions and buying signals to the founder',
   },
   facts: [
     { source: 'products', status: 'public-approved', text: 'GAP means Google and AI Presence: helping businesses get discovered through Google and AI answers. Demonstration scores/charts are illustrative, not measured customer results.' },
     { source: 'products', status: 'public-approved', text: 'SmartSite helps turn website visits into conversations and inquiries. AIM means AI Interaction Manager; Digital and Voice concern online and phone customer response. Gary demonstrates AIM. Do not claim a particular phone integration is active.' },
     { source: 'services', status: 'public-approved', text: 'Services include business AI assessment and strategy, ready-to-configure and custom AI assistants, workflow automation, business dashboards, implementation and support. Marketing scope confirmed here is visibility, discovery, inquiry capture and follow-up; other campaign capabilities are unconfirmed. Customer relationship and follow-up systems are marked coming soon, not a deployed offering.' },
+    { source: 'toye', status: 'public-approved', text: 'Easy AI does the work for clients: getting found on Google and AI search, websites, AI chatbots on websites, phone systems that answer and capture calls and leads, marketing, AI videos and social media posts for the company, and automations. The founder, Etoyi, and the Easy AI team handle it; Start Your Journey is how a visitor gets started.' },
     { source: 'principles', status: 'public-approved', text: 'Understand the problem first. Recommend the simplest effective process or tool. Reserve custom agents for problems without a better existing solution. People approve implementation and remain in control; never claim work has already been performed.' },
     { source: 'briq', status: 'public-approved', text: 'BRIQ means Brand IQ, Easy AI\'s Company Brain: a central maintained knowledge source teaching AI how the company thinks, operates, communicates and makes decisions. This Gary seed contains public approved facts only, not private documents or customer records. Packaging and rollout are unconfirmed.' },
     { source: 'services', status: 'public-approved', text: 'The free business assessment is an optional starting point based on submitted answers, not a verified website audit or completed GAP Score. A visitor can keep chatting or request a person without taking it.' },

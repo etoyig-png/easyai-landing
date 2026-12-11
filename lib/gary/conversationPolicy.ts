@@ -2,6 +2,7 @@ import { classifyVisitorMessageSafety } from './safetyClassifier';
 import { EASY_AI_CONTACT_EMAIL } from '../emailRouting';
 import type { ChatMessage } from './llm/types';
 import type { GaryConversationState } from './systemPrompt';
+import { FOUNDER_NAME } from './buyingSignal';
 
 const BUSINESS = /\b(SEO|search engine|business|scheduling|team|staff|operations|sales|leads?|clients?|customers?|book(?:ing|ings)?|plumb(?:er|ing)|strateg(?:y|ies)|marketing|visib(?:le|ility)|follow.up|website|site|GAP|AIM|SmartSite|workflow|admin(?:istration)?|delivery|revenue)\b/i;
 const FOLLOWUP = /\b(it|that|they|them|we|our|next|already|tried|going|same|how much|monthly|annually|yearly|pricing|costs?|prices?|per month|how long|this|those|more|less|instead|actually|because|why|how|what else|which one|not really|not yet|every day|at lunch|during|usually|mostly|only|twice|about ten|a few|each time|all day)\b/i;
@@ -116,11 +117,25 @@ export function conversationInstruction(p: ConversationPolicy): string {
   if (p.assessmentInfo) return 'Answer the informational assessment question directly using approved public facts. Explain preparation or scope as requested, without an invitation, button marker or unnecessary follow-up. Do not imply a website audit or completed GAP Score.';
   if (p.offTopic) return 'This is a harmless detour. Give one short reply to what they actually said with a real bit of tongue-in-cheek wit, polite and never mocking. Be accurate or say you cannot verify. For politics or religion, stay neutral and do not pick a side. ' + (p.redirectTo === 'resume' ? 'Then briefly reconnect to the actual goal they already shared. Do not ask another question.' : 'Do not ask a question or add a redirect; the application handles that.')
     + ' Do not pitch the assessment or mention it in this reply; the application handles any button.';
-  const phase = p.stage === 1 ? 'FEEL: briefly recognize the stated business difficulty, then give a concrete useful first step. Use natural wording, not a mandatory opening phrase.'
+  const serviceTopic = isServiceTopic(p.topic);
+  const phase = serviceTopic ? `This is something Easy AI does for clients. Do not coach them through doing it themselves: no steps, tips or checklist, and never offer to walk them through it. Recognize what they said in one plain sentence, then say ${FOUNDER_NAME} and the Easy AI team handle this for businesses.`
+    : p.stage === 1 ? 'FEEL: briefly recognize the stated business difficulty, then give a concrete useful first step. Use natural wording, not a mandatory opening phrase.'
     : p.stage === 2 ? 'FELT: acknowledge why the concern or skepticism is reasonable without claiming other customers experienced it. In natural wording, give the next practical check, honoring corrections.'
     : p.stage === 3 ? 'FOUND: give a grounded practical direction. Use natural wording without repeating an earlier opening. Do not invent results or testimonials.' : 'Answer directly without a sales technique.';
   return `Known business area: ${p.topic ?? 'not yet stated'}. Do not demand an industry name before helping. ${p.deferred ? 'The assessment is deferred: answer knowledge questions normally; do not treat them as an objection or renewed consent.' : ''}\nCurrent reply: ${phase}\nAnswer the concrete question first with useful detail; never substitute a vague clarification for an answer. At most one genuinely necessary question, and only after useful guidance. Do not repeat a question already answered. ${p.noQuestions ? 'The visitor asked for no more questions. Do not ask any.' : ''}\n${p.offer ? 'This reply is on the Start Your Journey schedule. Answer their actual question first, then end with ONE brief sentence inviting them to try the free Start Your Journey assessment with the button below, tied to what they are working on. Never say you cannot send links.' : 'Do not pitch or invite the assessment in this reply. Answer factual questions about it if asked.'}`;
 }
+
+/** Topics where Easy AI does the work for clients, so Gary never coaches a do-it-yourself fix. */
+const SERVICE_TOPICS = new Set<BusinessTopic>(['discovery', 'response', 'conversion', 'marketing']);
+export function isServiceTopic(topic: BusinessTopic | null): boolean {
+  return topic !== null && SERVICE_TOPICS.has(topic);
+}
+const SERVICE_FALLBACK: Partial<Record<BusinessTopic, string>> = {
+  discovery: 'Getting found comes down to how clearly Google and AI search understand who you are, what you do and where you work.',
+  response: 'Missed calls and slow replies are usually where good leads slip away.',
+  conversion: 'Your website should make it obvious what you offer and make it easy for visitors to reach you.',
+  marketing: 'Good marketing puts a clear offer in front of the right people and gives them an easy next step.',
+};
 
 export function safeConversationFallback(last: string, p: ConversationPolicy): string {
   if (p.assessmentInfo) return /prepare|preparing/i.test(last)
@@ -138,11 +153,19 @@ export function safeConversationFallback(last: string, p: ConversationPolicy): s
       : 'That one’s a little outside my accounting department.';
     return p.redirectTo === 'resume' ? remark + ' Anyway, back to what you were working on.' : remark;
   }
-  if (/\bSEO\b|search engine optimi[sz]ation/i.test(last)) return 'SEO means search engine optimization: improving how search engines understand and show your website. For a local business, start with clear service pages, accurate business details and useful answers to customer questions.' + (p.offer ? ' Start Your Journey below is an optional next step.' : '');
+  if (/\bSEO\b|search engine optimi[sz]ation/i.test(last)) return `SEO means search engine optimization: improving how search engines understand and show your website. That's something ${FOUNDER_NAME} and the Easy AI team handle for businesses.` + (p.offer ? ` Tap Start Your Journey below to get started with ${FOUNDER_NAME}.` : '');
   if (p.direct && p.offer) return 'Here you go. Tap Start Your Journey below, or keep chatting if you prefer.';
   if (!p.business || p.stage === 0) return `Good question. I'd rather not guess on that one. Tell me what's going on in the business and I'll give you a straight answer, or reach the team at ${EASY_AI_CONTACT_EMAIL}.`;
   if (/\b(?:how much|monthly|annually|yearly|pricing|costs?|prices?|per month)\b/i.test(last)) return 'I do not have verified pricing or billing terms to quote. The right scope depends on the business problem and what needs to change; I cannot confirm a monthly plan.' + (p.offer ? ' Start Your Journey below is an optional starting point.' : '');
   if (p.topic === 'response' && /\bcapture\b/i.test(last)) return 'Capture the caller’s name, contact details and reason for calling, then assign an owner to follow up. Keep sensitive details out of the message and confirm the next action.' + (p.offer ? ' Start Your Journey below is optional if you want a tailored next step.' : '');
+  // Product comparisons and doubts about AI get their own honest answer before the service hand-off.
+  const productAnswer = /\b(?:GAP|AIM|SmartSite)\b/i.test(last)
+    ? 'GAP addresses discovery through Google and AI answers. AIM covers customer response. SmartSite addresses visits becoming inquiries, so that is the closest fit when visitors leave without contacting you.'
+    : /tried AI|waste of time/i.test(last)
+      ? 'Easy AI starts with the business problem, checks whether a simpler process would work, and keeps recommendations human-reviewed. Start with one measurable task; AI may not be the right answer.'
+      : '';
+  if (productAnswer) return productAnswer + (p.offer ? ` If you want help choosing, tap Start Your Journey below to talk it through with ${FOUNDER_NAME}.` : '');
+  if (p.topic && SERVICE_FALLBACK[p.topic]) return `${SERVICE_FALLBACK[p.topic]} That's something ${FOUNDER_NAME} and the Easy AI team handle for businesses.` + (p.offer ? ` Tap Start Your Journey below to get started with ${FOUNDER_NAME}.` : '');
   const prefix = p.stage === 1 ? 'That sounds like a business problem worth narrowing down. ' : p.stage === 2 ? 'That concern makes sense. ' : 'A useful next step is to isolate where the customer journey stops. ';
   const answer = /\b(?:GAP|AIM|SmartSite)\b/i.test(last)
     ? 'GAP addresses discovery through Google and AI answers. AIM covers customer response. SmartSite addresses visits becoming inquiries, so that is the closest fit when visitors leave without contacting you.'
