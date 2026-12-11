@@ -158,6 +158,13 @@ export function safeConversationFallback(last: string, p: ConversationPolicy): s
   if (!p.business || p.stage === 0) return `Good question. I'd rather not guess on that one. Tell me what's going on in the business and I'll give you a straight answer, or reach the team at ${EASY_AI_CONTACT_EMAIL}.`;
   if (/\b(?:how much|monthly|annually|yearly|pricing|costs?|prices?|per month)\b/i.test(last)) return 'I do not have verified pricing or billing terms to quote. The right scope depends on the business problem and what needs to change; I cannot confirm a monthly plan.' + (p.offer ? ' Start Your Journey below is an optional starting point.' : '');
   if (p.topic === 'response' && /\bcapture\b/i.test(last)) return 'Capture the caller’s name, contact details and reason for calling, then assign an owner to follow up. Keep sensitive details out of the message and confirm the next action.' + (p.offer ? ' Start Your Journey below is optional if you want a tailored next step.' : '');
+  // Product comparisons and doubts about AI get their own honest answer before the service hand-off.
+  const productAnswer = /\b(?:GAP|AIM|SmartSite)\b/i.test(last)
+    ? 'GAP addresses discovery through Google and AI answers. AIM covers customer response. SmartSite addresses visits becoming inquiries, so that is the closest fit when visitors leave without contacting you.'
+    : /tried AI|waste of time/i.test(last)
+      ? 'Easy AI starts with the business problem, checks whether a simpler process would work, and keeps recommendations human-reviewed. Start with one measurable task; AI may not be the right answer.'
+      : '';
+  if (productAnswer) return productAnswer + (p.offer ? ` If you want help choosing, tap Start Your Journey below to talk it through with ${FOUNDER_NAME}.` : '');
   if (p.topic && SERVICE_FALLBACK[p.topic]) return `${SERVICE_FALLBACK[p.topic]} That's something ${FOUNDER_NAME} and the Easy AI team handle for businesses.` + (p.offer ? ` Tap Start Your Journey below to get started with ${FOUNDER_NAME}.` : '');
   const prefix = p.stage === 1 ? 'That sounds like a business problem worth narrowing down. ' : p.stage === 2 ? 'That concern makes sense. ' : 'A useful next step is to isolate where the customer journey stops. ';
   const answer = /\b(?:GAP|AIM|SmartSite)\b/i.test(last)

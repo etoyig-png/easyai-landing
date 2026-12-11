@@ -78,7 +78,7 @@ export function isBuyingSignal(raw: string): boolean {
 const QUESTION_FORM = /\?\s*$|^\s*(?:how|what|why|when|where|which|who|is|are|do|does|can|could|should|would|will)\b/;
 
 // A worry about the service ("would it sound robotic?") deserves a real answer from the model.
-const CONCERN = /\b(?:robotic|sound(?:s)? like a (?:robot|machine)|worried|concern(?:ed)?|safe|secure|privacy|private|trust|risk(?:y)?|scam|spam(?:my)?|fake|annoy(?:ing)?|replace (?:my|our)|creepy|weird)\b/;
+const CONCERN = /\b(?:robotic|sound(?:s)? like a (?:robot|machine)|worried|concern(?:ed)?|safe|secure|privacy|private|trust|risk(?:y)?|scam|spam(?:my)?|fake|annoy(?:ing)?|replace (?:my|our)|creepy|weird|waste of (?:time|money)|(?:did ?n[o']t|does ?n[o']t|never) work(?:ed)?|tried (?:ai|it|that|a chatbot)|skeptic(?:al)?|why (?:choose|pick|use) (?:this|you|your|easy ai))\b/;
 
 export function isServiceQuestion(raw: string): boolean {
   const text = normalize(raw);
