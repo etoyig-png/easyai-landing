@@ -70,3 +70,72 @@ describe('buying signals go to the founder, never a tutorial', () => {
     expect(isServiceQuestion(message)).toBe(true);
   });
 });
+
+// Toye (Dec 11, 2026): visitors ask the same thing in many ways, so Gary must catch the intent,
+// not two exact questions. These include wordings that are not in the lead-in list on purpose.
+describe('many ways of asking for help go to the founder', () => {
+  const PHRASINGS = [
+    'How would I get my business on Google?', "What's the best way to get more customers?",
+    'Is it possible to get my business to show up in ChatGPT?', 'Where do I start with my website?',
+    'I need help with my website', 'do you guys do websites?', 'Can someone help me with SEO?',
+    'What would it take to get a chatbot on my site?', "I'm trying to get more leads", 'help?', 'how',
+    'hw do i get more customers', 'can u help me get found on google', 'yall do social media?',
+    'any tips for getting more calls?', 'teach me how to do seo', 'need a website', 'webiste redesign?',
+    'Whats involved in getting my shop to pop up when people search near me?',
+    'Im a plumber and nobody can find me online. what can be done',
+    'how hard is it to get an AI to answer my phones after hours', 'Got any advice on getting more reviews?',
+    'looking to get a new site built', 'How would one go about getting listed in ChatGPT answers',
+    'need more leads asap', 'whats the process for getting a chatbot', 'How do I even start with AI for my salon?',
+    'Is there anybody who can build me a booking system?',
+    'what do you recommend for getting more foot traffic', 'how do i get my name out there',
+    'I dont know where to begin with marketing', 'Would you be able to run my facebook ads?',
+  ];
+  it.each(PHRASINGS)('%s', async (message) => {
+    const [reply] = await converse([message]);
+    expect(reply.offer).toBe(true);
+    expect(reply.text).toContain(FOUNDER_NAME);
+    expect(reply.text).not.toMatch(/First, claim/);
+  });
+
+  it('still answers learning questions and refusals without a hand-off', () => {
+    for (const message of ['Help me understand what AI search is', "I don't need help with my website, just curious", 'Would an AI phone system sound robotic?']) {
+      expect(isBuyingSignal(message)).toBe(false);
+    }
+  });
+});
+
+describe('model judgment of a hand-off', () => {
+  const marked = (text: string): LlmProviderAdapter => ({
+    provider: 'openai',
+    generateChatCompletion: vi.fn().mockResolvedValue({ text, model: 'mock-model', provider: 'openai', stopReason: 'stop' }),
+  });
+
+  it('shows the button when the model marks a hand-off to the founder for wording the code missed', async () => {
+    const [reply] = await converse(['can this be done for my business too?'], marked(`${FOUNDER_NAME} and the Easy AI team can take that on for you. Tap Start Your Journey below. [[HANDOFF]]`));
+    expect(reply.offer).toBe(true);
+    expect(reply.text).not.toContain('[[HANDOFF]]');
+  });
+
+  it('ignores the marker on an off-topic question', async () => {
+    const [reply] = await converse(['How do I change a flat tire?'], marked(`${FOUNDER_NAME} can help with that. Tap Start Your Journey below. [[HANDOFF]]`));
+    expect(reply.offer).toBe(false);
+    expect(reply.text).not.toContain('[[HANDOFF]]');
+  });
+});
+
+describe('off-topic questions get one witty line and a steer back', () => {
+  it.each(['How do I fix my car transmission?', 'How do I bake sourdough bread?', 'Can you help me with my math homework?', 'how do i get my toddler to sleep through the night', 'how do i get better at golf'])('%s', async (message) => {
+    const [reply] = await converse([message]);
+    expect(reply.offer).toBe(false);
+    expect(reply.text).not.toMatch(/First, claim/);
+    expect(reply.text).toContain('Helping businesses get found and win more customers');
+  });
+});
+
+describe('opening choices for getting found and more leads', () => {
+  it.each(['Getting found by the customers I want', 'Getting more leads and new customers'])('%s goes straight to Start Your Journey', async (option) => {
+    const [reply] = await converse([option]);
+    expect(reply.offer).toBe(true);
+    expect(reply.text).toContain(FOUNDER_NAME);
+  });
+});

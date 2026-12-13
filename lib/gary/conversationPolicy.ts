@@ -2,7 +2,7 @@ import { classifyVisitorMessageSafety } from './safetyClassifier';
 import { EASY_AI_CONTACT_EMAIL } from '../emailRouting';
 import type { ChatMessage } from './llm/types';
 import type { GaryConversationState } from './systemPrompt';
-import { FOUNDER_NAME } from './buyingSignal';
+import { FOUNDER_NAME, isOutOfRangeRequest } from './buyingSignal';
 
 const BUSINESS = /\b(SEO|search engine|business|scheduling|team|staff|operations|sales|leads?|clients?|customers?|book(?:ing|ings)?|plumb(?:er|ing)|strateg(?:y|ies)|marketing|visib(?:le|ility)|follow.up|website|site|GAP|AIM|SmartSite|workflow|admin(?:istration)?|delivery|revenue)\b/i;
 const FOLLOWUP = /\b(it|that|they|them|we|our|next|already|tried|going|same|how much|monthly|annually|yearly|pricing|costs?|prices?|per month|how long|this|those|more|less|instead|actually|because|why|how|what else|which one|not really|not yet|every day|at lunch|during|usually|mostly|only|twice|about ten|a few|each time|all day)\b/i;
@@ -32,6 +32,8 @@ const NO_QUESTIONS = /\b(?:no (?:more )?questions|stop asking|(?:do not|don't) (
 const OFF_TOPIC = /\b(weather|sky|jokes?|trivia|sports?|recipes?|capital city|dinosaurs?|pizza|movies?|video games?|football|basketball|baseball|soccer|hockey|super ?bowl|world series|playoffs|election|vot(?:e|ing)|president|politic(?:s|al)?|celebrit(?:y|ies)|tv shows?|netflix|horoscope|zodiac|favou?rite (?:food|color|colour|movie|team|topping|song|band|show|book)|cats?|dogs?|prime numbers|planets?|solar system|music|song|capital of|history of)\b/i;
 const POLITICS = /\b(election|vot(?:e|ing)|president|politic(?:s|al)?|democrat|republican)\b/i;
 export const VISIT_QUESTION = "What brought you to the Easy AI website today?";
+/** After an off-topic one-liner, steer back to what Easy AI does (Toye, Dec 11). */
+export const OFF_TOPIC_STEER = "Helping businesses get found and win more customers, though, is right up my alley.";
 const SOFT_DECLINE = /\b(?:no thanks|not interested|just advice|do not sell|don't sell|stop pitching|maybe later|not (?:right )?now|another (?:time|day)|some other (?:time|day)|not today|not this week|later this (?:week|month)|when things (?:settle|slow) down|pass for now|i'll pass|i will pass)\b|\b(?:no|skip|decline|don't want|do not want|not ready for)\b[^.!?]{0,35}\bassessment\b/i;
 const HARD_STOP = /(?:^\s*stop[.!?\s]*$|^\s*stop[.!]\s*I(?:'m| am) done[.!\s]*$|^\s*I(?:'m| am) done[.!\s]*$)|\b(?:stop (?:selling|pitching|asking|offering)|quit (?:selling|pitching|asking|offering)|do not sell|don't sell|just advice|no (?:more )?questions|leave me alone|never (?:ask|offer))\b/i;
 // Access requests require an action/destination, not a broad "want" or "how do I".
@@ -74,7 +76,8 @@ export function conversationPolicy(state: GaryConversationState, history: ChatMe
     const text = /^\s*Start Your Journey[.! ]*$/i.test(normalized) ? 'start the assessment' : normalized.replace(/Start Your Journey/gi, 'assessment');
     const acknowledgment = ACKNOWLEDGMENT.test(text);
     const currentTopic = detectTopic(text);
-    offTopic = OFF_TOPIC.test(text) && !BUSINESS.test(text);
+    // Toye (Dec 11): how-to questions outside anything Easy AI does are a detour, not advice to give.
+    offTopic = (OFF_TOPIC.test(text) || (isOutOfRangeRequest(text) && !currentTopic)) && !BUSINESS.test(text);
     factualQuestion = FACTUAL.test(text);
     askWhy = false;
     if (NO_QUESTIONS.test(text)) noQuestions = true;
@@ -115,7 +118,7 @@ export function conversationPolicy(state: GaryConversationState, history: ChatMe
 
 export function conversationInstruction(p: ConversationPolicy): string {
   if (p.assessmentInfo) return 'Answer the informational assessment question directly using approved public facts. Explain preparation or scope as requested, without an invitation, button marker or unnecessary follow-up. Do not imply a website audit or completed GAP Score.';
-  if (p.offTopic) return 'This is a harmless detour. Give one short reply to what they actually said with a real bit of tongue-in-cheek wit, polite and never mocking. Be accurate or say you cannot verify. For politics or religion, stay neutral and do not pick a side. ' + (p.redirectTo === 'resume' ? 'Then briefly reconnect to the actual goal they already shared. Do not ask another question.' : 'Do not ask a question or add a redirect; the application handles that.')
+  if (p.offTopic) return 'This is a detour outside anything Easy AI does. Give ONE short line of playful, lightly snarky wit about what they said, the way a dry office comedian would, never rude and never insulting the visitor. Do not answer it or teach it: no steps, tips or instructions for things outside Easy AI. Be accurate or say you cannot verify. Be accurate or say you cannot verify. For politics or religion, stay neutral and do not pick a side. ' + (p.redirectTo === 'resume' ? 'Then briefly reconnect to the actual goal they already shared. Do not ask another question.' : 'Do not ask a question or add a redirect; the application handles that.')
     + ' Do not pitch the assessment or mention it in this reply; the application handles any button.';
   const serviceTopic = isServiceTopic(p.topic);
   const phase = serviceTopic ? `This is something Easy AI does for clients. Do not coach them through doing it themselves: no steps, tips or checklist, and never offer to walk them through it. Recognize what they said in one plain sentence, then say ${FOUNDER_NAME} and the Easy AI team handle this for businesses.`
@@ -150,6 +153,14 @@ export function safeConversationFallback(last: string, p: ConversationPolicy): s
       : /\b(?:sports?|super ?bowl|football|basketball|baseball|soccer|hockey|playoffs|world series)\b/i.test(last) ? 'My sports knowledge peaks at office fantasy league trash talk, so I’ll stay out of the predictions business.'
       : /\b(?:movies?|tv shows?|netflix)\b/i.test(last) ? 'My screen time is mostly spreadsheets, so no hot takes from me there.'
       : /\b(?:pizza|recipes?|topping|food)\b/i.test(last) ? 'Gary from Accounting keeps his topping opinions strictly off the books.'
+      : /\b(?:car|truck|engine|transmission|brakes?|tires?|oil change|motorcycle)\b/i.test(last) ? 'The only thing I fix is spreadsheets, so I’d keep your car far away from me.'
+      : /\b(?:bake|baking|bread|sourdough|cook|cooking|grill|dinner|cake)\b/i.test(last) ? 'My kitchen skills peak at microwaving coffee, so that recipe is safer with someone else.'
+      : /\b(?:homework|math|essay|exam|test|algebra|calculus|school)\b/i.test(last) ? 'I only do the kind of math that ends in a profit line, so that homework is all yours.'
+      : /\b(?:toddler|baby|kids?|child(?:ren)?|teen(?:ager)?s?|sleep)\b/i.test(last) ? 'If I knew how to get a kid to sleep, I’d be selling that instead of working in accounting.'
+      : /\b(?:poem|song|story|lyrics|rap)\b/i.test(last) ? 'My poetry rhymes "invoice" with "invoice", so I’ll leave that one to the professionals.'
+      : /\b(?:workout|gym|diet|lose weight|abs|fitness|run(?:ning)?)\b/i.test(last) ? 'My only workout is lifting a coffee mug between spreadsheets, so I’m no help there.'
+      : /\b(?:date|dating|girlfriend|boyfriend|relationship|wife|husband|marriage)\b/i.test(last) ? 'Gary from Accounting is strictly a numbers guy, so love advice is way above my pay grade.'
+      : /\b(?:fix|repair|install|build|paint|plumbing leak|leak|roof|garden|lawn)\b/i.test(last) ? 'That’s a job for someone with a toolbox, and mine is just a calculator.'
       : 'That one’s a little outside my accounting department.';
     return p.redirectTo === 'resume' ? remark + ' Anyway, back to what you were working on.' : remark;
   }

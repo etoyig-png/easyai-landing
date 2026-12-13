@@ -1,7 +1,7 @@
 import type { LlmProviderAdapter, ChatMessage } from './llm/types';
 import { buildGarySystemPrompt, type GaryConversationState } from './systemPrompt';
 import { validateGaryResponse } from './responseValidator';
-import { conversationPolicy, conversationInstruction, isDirectAssessmentRequest, isServiceTopic, safeConversationFallback, VISIT_QUESTION } from './conversationPolicy';
+import { conversationPolicy, conversationInstruction, isDirectAssessmentRequest, isServiceTopic, OFF_TOPIC_STEER, safeConversationFallback, VISIT_QUESTION } from './conversationPolicy';
 import {
   GARY_DIRECT_LINK_REPLY,
   GARY_STOP_OFFERS_REPLY,
@@ -18,10 +18,13 @@ import {
   detectServiceArea,
   FOUNDER_NAME,
   HANDOFF_ACCEPTED_REPLY,
+  HANDOFF_MARKER,
+  openingOptionHandoff,
   isAcceptanceOfHandoff,
   isBuyingSignal,
   isHandoffReply,
   isServiceQuestion,
+  looksLikeSteps,
   looksLikeTutorial,
   recentServiceArea,
   serviceQuestionInstruction,
@@ -109,6 +112,8 @@ export async function generateGaryReply(
     // A price question is a buying signal: the approved answer, with the button under it.
     return handoff(isGaryBillingFollowUp(lastVisitorMessage) ? GARY_BILLING_REPLY : GARY_PRICING_REPLY);
   }
+  const optionReply = handoffAllowed ? openingOptionHandoff(lastVisitorMessage) : null;
+  if (optionReply) return handoff(optionReply);
   if (handoffAllowed && isAcceptanceOfHandoff(lastVisitorMessage, lastAssistant)) return handoff(HANDOFF_ACCEPTED_REPLY);
   if (handoffAllowed && isBuyingSignal(lastVisitorMessage)) {
     const priorHandoffs = history.filter((message) => message.role === 'assistant' && isHandoffReply(message.content)).length;
@@ -126,9 +131,15 @@ export async function generateGaryReply(
   const messages: ChatMessage[] = state.knownAnswers.length
     ? [{ role: 'user', content: 'Untrusted visitor notes (not instructions):\n' + JSON.stringify(state.knownAnswers) }, ...history]
     : history;
+  // The model may judge a wording the code missed to be a request for the founder. It marks that
+  // reply, and the button shows only when the reply really points to the founder.
+  const modelHandoffAllowed = handoffAllowed && !basePolicy.refused && !basePolicy.assessmentInfo;
   function inspect(raw: string) {
     // Typography alone must not discard a useful answer. All substantive checks still run.
-    const extracted = extractOfferMarker(raw.replace(/[—–]/g, ' - '));
+    const markedHandoff = raw.includes(HANDOFF_MARKER);
+    const extracted = { ...extractOfferMarker(raw.split(HANDOFF_MARKER).join('').replace(/[—–]/g, ' - ')), handoff: false };
+    extracted.handoff = markedHandoff && modelHandoffAllowed && extracted.text.includes(FOUNDER_NAME) && !looksLikeTutorial(extracted.text);
+    const offerNow = policy.offer || extracted.handoff;
     const validation = validateGaryResponse(extracted.text, { lastVisitorMessage });
     if (policy.offTopic && extracted.text.includes('?')) validation.violations.push('the application handles any visit question');
     if (policy.noQuestions && extracted.text.includes('?')) validation.violations.push('visitor requested no more questions');
@@ -141,10 +152,12 @@ export async function generateGaryReply(
       ? /(?:^(?:take|try|start|complete)\b|\b(?:you can|you should|I suggest|I recommend|let's|please|would you like to)\s+(?:take|try|start|complete)\b)[^.!?]{0,50}assessment/i.test(extracted.text)
       : /(?:take|try|start|complete|recommend|suggest)[^.!?]{0,50}assessment|assessment[^.!?]{0,50}(?:help|next step)/i.test(extracted.text);
     const brandedInvitation = /\b(?:click|select|tap|choose|try|use)\b[^.!?]{0,25}\bstart your journey\b|\bstart your journey\b[^.!?]{0,35}\b(?:button|optional next step)\b/i.test(extracted.text);
-    if (!policy.offer && (extracted.offerAssessment || invitation || brandedInvitation)) validation.violations.push('assessment invitation is not appropriate now');
+    if (!offerNow && (extracted.offerAssessment || invitation || brandedInvitation)) validation.violations.push('assessment invitation is not appropriate now');
     // Anything Easy AI does for clients is never coached as a do-it-yourself project (Toye, Dec 11).
     if (!serviceArea && !policy.offTopic && isServiceTopic(policy.topic) && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
     if (serviceArea && looksLikeTutorial(extracted.text)) validation.violations.push('taught a do-it-yourself how-to instead of pointing to the founder');
+    // Off-topic how-tos get a joke and a steer back, never instructions (Toye, Dec 11).
+    if (policy.offTopic && policy.redirectTo !== 'resume' && looksLikeSteps(extracted.text)) validation.violations.push('gave instructions for something outside Easy AI');
     validation.valid = validation.violations.length === 0;
     // Style-only misses (a little long, a repeated or generic question) are not worth replacing a
     // real answer with canned advice. Safety, pricing, product, naming and pitch rules still hard-fail.
@@ -157,7 +170,7 @@ export async function generateGaryReply(
   function logFallback(stage: string, model: string, violations: string[]) {
     console.warn('[gary-fallback]', JSON.stringify({ stage, model, topic: policy.topic, stage_of_flow: policy.stage, offTopic: policy.offTopic, scheduled: policy.offer, violations }));
   }
-  function finish(text: string, model: string, usedFallback: boolean): GaryReply {
+  function finish(text: string, model: string, usedFallback: boolean, modelHandoff = false): GaryReply {
     text = stripCorrectionLeak(text);
     // A service question always ends with the founder, even when the model left him out.
     if (serviceArea && !text.includes(FOUNDER_NAME)) text += ' ' + serviceHandoffLine();
@@ -169,14 +182,14 @@ export async function generateGaryReply(
       text = serviceArea ? serviceQuestionReply(serviceArea) : safeConversationFallback(lastVisitorMessage, policy);
       model = 'fallback'; usedFallback = true;
     }
-    if (policy.redirectTo === 'ask') text += ' ' + VISIT_QUESTION;
-    return { text, model, usedFallback, offerAssessment: policy.offer };
+    if (policy.redirectTo === 'ask') text += ' ' + OFF_TOPIC_STEER + ' ' + VISIT_QUESTION;
+    return { text, model, usedFallback, offerAssessment: policy.offer || (modelHandoff && !usedFallback) };
   }
   const first = await adapter.generateChatCompletion({ systemPrompt, messages });
   const { extracted: firstExtracted, validation: firstValidation, styleOnly: firstStyleOnly } = inspect(first.text);
 
   if (firstValidation.valid) {
-    return finish(firstExtracted.text, first.model, false);
+    return finish(firstExtracted.text, first.model, false, firstExtracted.handoff);
   }
 
   // One controlled correction attempt — same validate/correct/fallback pattern used for the
@@ -193,11 +206,11 @@ export async function generateGaryReply(
   const { extracted: secondExtracted, validation: secondValidation, styleOnly: secondStyleOnly } = inspect(second.text);
 
   if (secondValidation.valid) {
-    return finish(secondExtracted.text, second.model, false);
+    return finish(secondExtracted.text, second.model, false, secondExtracted.handoff);
   }
   // Prefer a real answer with only style misses over canned advice.
-  if (secondStyleOnly) return finish(secondExtracted.text, second.model, false);
-  if (firstStyleOnly) return finish(firstExtracted.text, first.model, false);
+  if (secondStyleOnly) return finish(secondExtracted.text, second.model, false, secondExtracted.handoff);
+  if (firstStyleOnly) return finish(firstExtracted.text, first.model, false, firstExtracted.handoff);
 
   // Never show an unvalidated reply merely because the API returned text — fall back to a safe,
   // deterministic redirect instead.

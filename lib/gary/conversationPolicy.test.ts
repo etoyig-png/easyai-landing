@@ -4,6 +4,7 @@ import { generateGaryReply } from './replyPipeline';
 import { GARY_BILLING_REPLY, GARY_PRICING_REPLY } from './pricingReply';
 import { GARY_STOP_OFFERS_REPLY } from './assessmentCadence';
 import { validateGaryResponse } from './responseValidator';
+import { isBuyingSignal } from './buyingSignal';
 import type { ChatMessage, LlmProviderAdapter } from './llm/types';
 const initial = { knownAnswers: [], visitorTurnCount: 0, assessmentOfferCount: 0, lastVisitorSafetyClass: 'none' as const };
 function adapter(text: string): LlmProviderAdapter { return { provider: 'openai', generateChatCompletion: vi.fn().mockResolvedValue({ text, model: 'mock' }) }; }
@@ -14,12 +15,21 @@ const specific = ['Our plumbing business receives inquiries without bookings. Wh
 describe('business replies on the fixed Start Your Journey schedule', () => {
   // In the plumbing transcript, "We call back within five minutes already. What is the next check?"
   // is a question about the phone service, so it goes to the founder with the button and no model.
-  it.each([['sales', sales, [3]], ['plumbing', specific, [1, 3]]] as const)('enforces %s transcript even when both model attempts are invalid', async (_, questions, offerIndexes) => {
+  // Toye (Dec 11, 2026): "How can we become more visible?" asks how to get found, so it goes
+  // straight to the founder without the model.
+  it.each([['sales', sales, [3, 4]], ['plumbing', specific, [1, 3]]] as const)('enforces %s transcript even when both model attempts are invalid', async (_, questions, offerIndexes) => {
     const state = { ...initial }; const history: ChatMessage[] = []; const offers: number[] = [];
     for (const [index, question] of Array.from(questions.entries())) {
       history.push({ role: 'user', content: question });
       const a = adapter('I completely understand.');
       const reply = await generateGaryReply(a, state, history);
+      if (isBuyingSignal(question)) {
+        expect(reply.offerAssessment).toBe(true);
+        expect(reply.text).toContain('Etoyi');
+        offers.push(index); state.assessmentOfferCount++; state.visitorTurnCount++;
+        history.push({ role: 'assistant', content: reply.text });
+        continue;
+      }
       expect(a.generateChatCompletion).toHaveBeenCalledTimes(2);
       expect(reply.usedFallback).toBe(true);
       expect(reply.text).not.toMatch(/could you say a bit more|what.*going on\?/i);

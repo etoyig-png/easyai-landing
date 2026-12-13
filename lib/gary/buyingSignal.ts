@@ -18,14 +18,15 @@ const SERVICE_AREAS: Array<[ServiceArea, RegExp]> = [
   ['phone', /\b(?:phones?|calls?|calling|callers?|voicemails?|answering (?:service|machine)|receptionist|missed calls?|after.hours|capture (?:the |my |our )?leads?)\b/i],
   ['video', /\b(?:videos?|ai avatars?|youtube|reels?)\b/i],
   ['social', /\b(?:social media|socials|instagram|facebook|tiktok|linkedin|posts?|posting)\b/i],
-  ['discovery', /\b(?:seo|search engines?|ai search|google|found online|get(?:ting)? found|be found|being found|show(?:ing)? up|rank(?:ing|ed)?|search results|chatgpt|gemini|perplexity|google business|maps|reviews?|gap(?: score)?)\b/i],
+  ['discovery', /\b(?:seo|search engines?|ai search|google|found online|get(?:ting)? found|be found|being found|show(?:ing)? up|rank(?:ing|ed)?|search results|chatgpt|gemini|perplexity|google business|maps|reviews?|gap(?: score)?|find (?:my|our|the) (?:business|company|shop)|(?:get|getting|be|being) (?:seen|noticed|discovered)|(?:get|getting) (?:my|our|the) (?:business|company|name|shop) (?:seen|noticed|found|out there|discovered)|visib(?:le|ility)|pop(?:s|ping)? up|near me|online presence|find (?:me|us)(?: online)?|(?:my|our) name out there)\b/i],
   ['website', /\b(?:websites?|web ?sites?|web ?pages?|landing pages?|smartsite|site)\b/i],
-  ['marketing', /\b(?:marketing|market my|(?:more|new|get|getting) (?:customers|clients|leads)|leads?|advertis(?:e|ing|ements?)|ads|campaigns?|promot(?:e|ion|ing)|branding)\b/i],
-  ['automation', /\b(?:automat(?:e|ion|ions|ing)|workflows?|ai agents?)\b/i],
+  ['marketing', /\b(?:marketing|market (?:my|our)|(?:more|new|get|getting|find|finding|bring in|attract) (?:customers|clients|leads|business|sales|bookings|jobs)|leads?|advertis(?:e|ing|ements?)|ads|campaigns?|promot(?:e|ion|ing)|branding|grow (?:my|our|the) business|foot traffic|walk.?ins)\b/i],
+  ['automation', /\b(?:automat(?:e|ion|ions|ing)|workflows?|ai agents?|booking (?:system|software|tool|app)s?|appointment (?:reminders?|booking|scheduling)|crm|ai (?:for|in|into|with) (?:my|our|a) [a-z]+)\b/i],
 ];
 
 export function detectServiceArea(text: string): ServiceArea | null {
-  return SERVICE_AREAS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+  const normalized = normalize(text);
+  return SERVICE_AREAS.find(([, pattern]) => pattern.test(normalized))?.[0] ?? null;
 }
 
 /** The service area from the visitor's latest message, else from their recent messages. */
@@ -38,8 +39,30 @@ export function recentServiceArea(history: ChatMessage[]): ServiceArea | null {
   return null;
 }
 
-function normalize(text: string): string {
-  return text.replace(/[’‘]/g, "'").toLowerCase().trim();
+// Casual spelling and common typos, so "can u help w my webiste" reads like the full sentence.
+const SLANG: Array<[RegExp, string]> = [
+  [/\b(?:y'?all|ya'?ll|yall)\b/g, 'you guys'],
+  [/\bu\b/g, 'you'],
+  [/\bur\b/g, 'your'],
+  [/\b(?:plz|pls|plzz)\b/g, 'please'],
+  [/\btryna\b/g, 'trying to'],
+  [/\bwanna\b/g, 'want to'],
+  [/\bgonna\b/g, 'going to'],
+  [/\bgotta\b/g, 'got to'],
+  [/\b(?:hw|hpw|hoe w)\b/g, 'how'],
+  [/\bim\b/g, "i'm"],
+  [/\bw\/\s*/g, 'with '],
+  [/\b(?:webiste|wesbite|websit|webstie|websiet|webite|wbsite)\b/g, 'website'],
+  [/\b(?:googel|gogle|goolge|googl)\b/g, 'google'],
+  [/\b(?:chatbox|chat box|chatbott)\b/g, 'chatbot'],
+  [/\b(?:custmers|costumers|cusomers|customres)\b/g, 'customers'],
+  [/\b(?:buisness|busness|bussiness|businesss|biz)\b/g, 'business'],
+];
+
+export function normalize(text: string): string {
+  let out = text.replace(/[’‘]/g, "'").toLowerCase().trim();
+  for (const [pattern, replacement] of SLANG) out = out.replace(pattern, replacement);
+  return out;
 }
 
 // Asking to learn or for an explanation is a question, not a request to do the work.
@@ -65,13 +88,84 @@ const BUYING = new RegExp([
   String.raw`\bwhere do (?:i|we) (?:start|begin|sign up)\b`,
 ].join('|'));
 
+/**
+ * Lead-ins visitors use when they want to know how to get something done (Toye, Dec 11: "it needs
+ * to catch the many ways that question can be asked"). These are examples of the rule, not the
+ * whole rule: any of these about something Easy AI does goes to the founder. The model is also
+ * told to hand off any other wording it judges to mean the same thing.
+ */
+export const HOW_TO_LEAD_INS = [
+  String.raw`how (?:do|can|could|would|should|might|does|did|will) (?:i|we|my business|our business|a business|businesses|someone|people|you)`,
+  String.raw`how to`,
+  String.raw`how (?:much|long) (?:would|will|does|do|is|for)`,
+  String.raw`(?:what'?s|what is|whats) (?:the |a )?(?:best|easiest|fastest|quickest|cheapest|right|good|smartest) way`,
+  String.raw`(?:best|easiest|fastest|quickest) ways? to`,
+  String.raw`ways? to`,
+  String.raw`is (?:it|there a way|there any way) (?:possible )?to`,
+  String.raw`is there (?:a|any) way`,
+  String.raw`what (?:would|will|does|do) it (?:take|cost)`,
+  String.raw`what (?:do|should|would|can|could) (?:i|we) (?:need to |have to )?do`,
+  String.raw`what (?:steps|do i need|should i)`,
+  String.raw`where (?:do|should|can|would) (?:i|we) (?:start|begin|go)`,
+  String.raw`(?:i'?m|we'?re|i am|we are|been) trying to`,
+  String.raw`(?:any|some|got any) (?:tips|advice|ideas|suggestions)`,
+  String.raw`(?:tips|advice|ideas|suggestions) (?:for|on|to|about)`,
+  String.raw`(?:teach|show|tell|walk) (?:me|us) (?:how|the way|through)`,
+  String.raw`guide (?:me|us)`,
+  String.raw`(?:i|we) (?:need|want|could use|would like|'?d like|am looking for|are looking for|'?m looking for|'?re looking for) (?:help|someone|somebody|a|an|some|more|new|to|my|our)\b`,
+  String.raw`(?:need|want|looking for|in need of) (?:a|an|some|more|new|help)`,
+  String.raw`(?:can|could|may) (?:i|we) (?:get|have)`,
+  String.raw`(?:can|could|would) (?:someone|somebody|anyone|anybody|you guys|your team)`,
+  String.raw`(?:help|assistance) (?:with|on|for)`,
+  String.raw`help\b`,
+  String.raw`what can (?:be done|you do|i do|we do)`,
+  String.raw`(?:what'?s|whats|what is) (?:involved|the process)`,
+  String.raw`(?:how|where) (?:do|should|can) (?:i|we) even`,
+  String.raw`(?:don'?t|do not|dont) know (?:where|how) to`,
+  String.raw`where to (?:start|begin)`,
+  String.raw`looking to`,
+  String.raw`is there (?:anybody|anyone|someone|somebody)`,
+  String.raw`(?:can|could) (?:this|that|it) be done`,
+  String.raw`what (?:do|would) you (?:recommend|suggest)`,
+  String.raw`(?:i|we) (?:want|wanna|need) to`,
+  String.raw`(?:^|[.!?] )(?:want|need) to`,
+];
+const HOW_TO = new RegExp(String.raw`(?:^|\b)(?:${HOW_TO_LEAD_INS.join("|")})`);
+
+// Short, casual asks that only make sense as "how do I get that done?" or "help me".
+const SHORT_ASK = /^(?:help|help me|help please|please help|help us|i need help|need help|how|how so|how exactly|how though|how tho|so how|and how|ok(?:ay)? how|but how|how do i|how do we|how\s*\?+|what now|now what|what do i do|what should i do|where do i start|where do we start|how do i start|how do we start)[?!. ]*$/;
+
 /** True when the visitor's latest message is a buying signal Toye wants routed to him. */
 export function isBuyingSignal(raw: string): boolean {
   const text = normalize(raw);
   if (!text || LEARNING.test(text) || NEGATED.test(text)) return false;
   // Requests for the assessment link itself are handled by the existing direct-request rule.
   if (ABOUT_ASSESSMENT.test(text) && !/\bhelp (?:me|us)\b/.test(text)) return false;
-  return BUYING.test(text);
+  if (BUYING.test(text) || SHORT_ASK.test(text)) return true;
+  // A how-to or request lead-in about anything Easy AI does, however it is worded.
+  if (HOW_TO.test(text) && detectServiceArea(text) !== null && !CONCERN.test(text)) return true;
+  // A bare request naming a service ("need a website", "website help", "seo?").
+  return isBareServiceRequest(text);
+}
+
+const BARE_SERVICE = /^(?:(?:a |an |some |new )?(?:website|site|web design|seo|chatbot|chat bot|ai chatbot|ai receptionist|phone system|answering service|marketing|social media|ai videos?|ads|google ads|facebook ads|automation|leads|more leads|more customers|google ranking|google business profile|reviews)(?: help| please| redesign| setup| set up| services?| work| for my business| for my company)?|(?:website|seo|marketing|social media|chatbot|leads|ads) (?:help|services?|setup|set up|redesign))[?!. ]*$/;
+function isBareServiceRequest(text: string): boolean {
+  return BARE_SERVICE.test(text);
+}
+
+// How-to and help requests about things Easy AI does not do ("how do I fix my car?"). These get a
+// witty one-liner and a steer back (Toye, Dec 11), never a how-to.
+const AI_OR_BUSINESS = /\b(?:ai|a\.i\.|artificial intelligence|automat\w*|software|tools?|crm|business|company|shop|store|restaurant|clinic|practice|customers?|clients?|leads?|sales|revenue|marketing|website|site|employees?|staff|team|payroll|invoices?|quotes?|bookings?|appointments?|calls?|easy ai|gary|etoyi|toye|assessment|journey|gap|aim|smartsite|briq)\b/;
+const ABOUT_US = /\b(?:about (?:you|your|easy)|what (?:you|your)|your (?:services?|company|team|prices?|pricing|work|hours|email|phone|number)|you (?:guys )?(?:do|offer|charge))\b/;
+export function isOutOfRangeRequest(raw: string): boolean {
+  const text = normalize(raw);
+  if (!text || SHORT_ASK.test(text) || !HOW_TO.test(text)) return false;
+  if (detectServiceArea(text) !== null || AI_OR_BUSINESS.test(text) || ABOUT_US.test(text)) return false;
+  // "How much does this cost?" or "Why would that help?" points back at the conversation, and
+  // money questions belong to the approved price answer, so neither is a detour.
+  if (/\b(?:it|this|that|these|those|them|something|anything|one)\b/.test(text) || /\b(?:cost|costs|price|pricing|charge|budget|fee|fees|pay|run)\b/.test(text)) return false;
+  // Needs an actual subject after the lead-in ("can you help me?" alone is a buying signal).
+  return (text.match(/[a-z]{3,}/g) ?? []).length >= 4;
 }
 
 // A question about something Easy AI does: a question word plus a service area.
@@ -155,3 +249,26 @@ const TUTORIAL = /(?:^|\s)\d[.)]\s|\b(?:first|second|third|step one|step \d|then
 export function looksLikeTutorial(text: string): boolean {
   return TUTORIAL.test(text) || text.trim().split(/\s+/).length > 60;
 }
+
+// Stricter than looksLikeTutorial, for one-line jokes that may say "then" in passing.
+const STEPS = /(?:^|\s)\d[.)]\s|\bfirst,|\b(?:step one|step \d|start by|begin by|here'?s how|you(?:'ll)? (?:want|need) to|make sure (?:you|to))\b|\b(?:first|next|then),? [a-z]+ (?:the|your|a)\b/i;
+export function looksLikeSteps(text: string): boolean {
+  return STEPS.test(text);
+}
+
+/**
+ * Opening choices that are straight requests for what Easy AI does (Toye, Dec 11: the opening
+ * needs a choice about getting more leads and getting found). Picking one goes to the founder.
+ */
+export const OPENING_HANDOFF_OPTIONS: Record<string, string> = {
+  'Getting found by the customers I want': `Yes, that is exactly what we do. ${FOUNDER_NAME} and the Easy AI team help businesses show up on Google and in AI search for the customers they want. Tap Start Your Journey below to get started with ${FOUNDER_NAME}.`,
+  'Getting more leads and new customers': `Yes, that is exactly what we do. ${FOUNDER_NAME} and the Easy AI team help businesses bring in more leads and turn them into customers. Tap Start Your Journey below to get started with ${FOUNDER_NAME}.`,
+};
+export function openingOptionHandoff(raw: string): string | null {
+  const text = raw.trim().replace(/[.!]+$/, '');
+  const match = Object.keys(OPENING_HANDOFF_OPTIONS).find((option) => option.toLowerCase() === text.toLowerCase());
+  return match ? OPENING_HANDOFF_OPTIONS[match] : null;
+}
+
+/** The model marks a reply that hands the visitor to the founder for wording the code missed. */
+export const HANDOFF_MARKER = '[[HANDOFF]]';
